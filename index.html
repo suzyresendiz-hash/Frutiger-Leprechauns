@@ -196,6 +196,18 @@ function pickW(w,u){let t=u*w.reduce((a,b)=>a+b,0);for(let i=0;i<w.length;i++){i
 //  stack  : probabilidad de que cualquier rodillo caiga apilado (columna completa de un símbolo)
 function fillAll(g,s){for(let r=0;r<5;r++)g[r]=[s,s,s]}
 const EVENTS={full:{1:0.00001,2:0.00001},line5:{1:0.00017,2:0.00194}};
+// PATRONES (solo en giros pagados), para que haya más combinaciones y variedad:
+//  A "2 llenos + suelto": rodillos 1 y 2 llenos de un símbolo y en el 3 cae 1 o 2 iguales → paga en las líneas que pasan por ahí
+//  B "casi llenos"      : rodillos 1-3 (o 1-4) con 2 de 3 casillas del mismo símbolo
+//  C "falta el primero" : rodillos 2-5 llenos del mismo símbolo; en el 1 casi siempre no cae (no paga) y a veces cae uno (¡paga!)
+const PAT={p:.0085,type:[40,30,30],w:[0,1,2,5,5,14,14,19,20,20]};
+function otherSym(x,rand){let y;do{y=1+Math.floor(rand()*9)}while(y===x);return y}
+function pattern(g,rand){
+ const s=pickW(PAT.w,rand()),t=pickW(PAT.type,rand()),rows=()=>{const a=[0,1,2];for(let i=2;i>0;i--){const j=Math.floor(rand()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+ if(t===0){g[0]=[s,s,s];g[1]=[s,s,s];const n=rand()<.8?1:2,rr=rows();for(let i=0;i<n;i++)g[2][rr[i]]=s}
+ else if(t===1){const k=rand()<.8?3:4;for(let r=0;r<k;r++){const rr=rows();g[r][rr[0]]=s;g[r][rr[1]]=s}}
+ else{for(let r=1;r<5;r++)g[r]=[s,s,s];g[0]=g[0].map(x=>(x===s||x===W)?otherSym(s,rand):x);if(rand()<.2)g[0][Math.floor(rand()*3)]=s}
+}
 const FILL={w:[0,1,2,5,5,14,14,19,20,20],k:[0,0,0,75,20,5],stack:.012};
 function drawGrid(reels,rand,fp,ev){
  const g=[];
@@ -210,6 +222,7 @@ function drawGrid(reels,rand,fp,ev){
   // Eventos especiales (probabilidad fija por giro):
   //  FULL : pantalla completa de 7 o de Leprechaun (0.001% cada una)
   //  LINE5: 5 en una línea (Leprechaun ≈0.20% en total, 7 ≈0.02% en total, sumando lo que cae solo)
+  if(ev&&rand()<PAT.p)pattern(g,rand);
   if(ev){const u=rand();
   if(u<EVENTS.full[1])fillAll(g,1);else if(u<EVENTS.full[1]+EVENTS.full[2])fillAll(g,2);
   else{const v=rand();let acc=0;for(const sym of [1,2]){acc+=EVENTS.line5[sym];if(v<acc){const L=LINES[Math.floor(rand()*10)];for(let r=0;r<5;r++){const col=g[r];col[L[r]]=sym;}break}}}}
@@ -229,12 +242,12 @@ function evalLines(g){ // devuelve [{line,sym,n,mult}]
 function wildReels(g){let c=0;for(let r=0;r<5;r++)if(g[r].includes(W))c++;return c}
 function expandReels(g,s){const rs=[];for(let r=0;r<5;r++)if(g[r].includes(s))rs.push(r);return rs}
 function expandMult(g,s){const rs=expandReels(g,s);return rs.length>=EXPMIN[s]?PAY[s][rs.length]*10:0} // veces apuesta por línea, 10 líneas
-if(typeof module!=="undefined")module.exports={EVENTS,FILL,SYM,PAY,SCAT,FSN,EXPMIN,PICKW,LINES,pickW,drawGrid,evalLines,wildReels,expandReels,expandMult};
+if(typeof module!=="undefined")module.exports={PAT,EVENTS,FILL,SYM,PAY,SCAT,FSN,EXPMIN,PICKW,LINES,pickW,drawGrid,evalLines,wildReels,expandReels,expandMult};
 // ===== ESTADO DE LA MÁQUINA =====
 const MOODS={
- hold:    {name:"HOLD",     fill:0.0005, w:[18,22,28,45,45,165,165,185,185,185]},
- normal:  {name:"NORMAL",   fill:0.0014, w:[23,27,35,50,50,154,154,174,174,174]},
- caliente:{name:"CALIENTE", fill:0.002, w:[25,30,38,55,55,150,150,170,170,170]}};
+ hold:    {name:"HOLD",     fill:0.0003, w:[16,20,26,42,42,168,168,188,188,188]},
+ normal:  {name:"NORMAL",   fill:0.0009, w:[23,27,35,50,50,154,154,174,174,174]},
+ caliente:{name:"CALIENTE", fill:0.0013, w:[24,28,36,52,52,152,152,172,172,172]}};
 const MCFG={target:0.92,holdAt:30,looseAt:-40,bigWin:30};
 function machStep(M,bet,rand){
  const ri=(a,b)=>a+Math.floor(rand()*(b-a+1));
@@ -281,7 +294,7 @@ try{const j=JSON.parse(localStorage.getItem("frutiger-lep-v4")||"null");if(j&&ty
 let M={mood:"normal",D:0,hold:0};
 try{const j=JSON.parse(localStorage.getItem("frutiger-lep-maq")||"null");if(j&&MOODS[j.mood]&&typeof j.D==="number")M=j}catch(e){}
 const save=()=>{try{localStorage.setItem("frutiger-lep-v4",JSON.stringify(S));localStorage.setItem("frutiger-lep-maq",JSON.stringify(M))}catch(e){}};
-let buying=false,busy=false,spinning=false,autoOn=false,stopAll=null,cycleTok=0,shownWin=0;
+let animSkip=null,pendingSpin=false,buying=false,busy=false,spinning=false,autoOn=false,stopAll=null,cycleTok=0,shownWin=0;
 // ---------- sonido (sintetizado) ----------
 let AC=null;
 function ac(){if(S.muted)return null;if(!AC){try{AC=new(window.AudioContext||window.webkitAudioContext)()}catch(e){return null}}if(AC.state!=="running")try{AC.resume()}catch(e){}return AC}
@@ -445,7 +458,12 @@ async function lepShow(wins,forced){
   if(!lepRAF)lepRAF=requestAnimationFrame(lepTick);
   const x=mplay(A.snd,1);
   // pausa: dura lo que dura el sonido (5.2 s); si el audio no suena (silencio o bloqueo), igual espera 5.2 s
-  await new Promise(ok=>{(function chk(){const el=performance.now()-t0,sonando=playing(A.snd);if((x.a.ended&&el>1000)||(!sonando&&el>5200)||el>7000)ok();else setTimeout(chk,100)})()});
+  // la pausa se puede cortar con GIRAR (regiro): se detiene el sonido y se gira de inmediato
+  let skipped=false;
+  await new Promise(ok=>{let done=false;const fin=()=>{if(done)return;done=true;animSkip=null;render();ok()};
+   if(!S.fs){animSkip=()=>{skipped=true;fin()};render()}
+   (function chk(){if(done)return;const el=performance.now()-t0,sonando=playing(A.snd);if((x.a.ended&&el>1000)||(!sonando&&el>5200)||el>7000)fin();else setTimeout(chk,100)})()});
+  if(skipped){clearLep();return}
  }
 }
 // ---------- UI ----------
@@ -458,6 +476,7 @@ function render(){
  const sp=$("#spin");
  if(S.fs){sp.textContent="JUEGOS GRATIS";sp.disabled=true;sp.classList.remove("stop")}
  else if(spinning){sp.textContent="PARAR TODO";sp.disabled=false;sp.classList.add("stop")}
+ else if(animSkip){sp.textContent="GIRAR";sp.disabled=false;sp.classList.remove("stop")}
  else{sp.textContent=autoOn?"PARAR AUTO":"GIRAR";sp.disabled=busy&&!autoOn;sp.classList.toggle("stop",autoOn)}
  $("#auto").classList.toggle("on",autoOn);
  $("#snd").textContent=S.muted?"🔇":"🔊";
@@ -487,6 +506,7 @@ async function bigWin(title,amt,sub){
 // ---------- giro normal ----------
 async function spin(){
  if(spinning){if(stopAll)stopAll();return}
+ if(animSkip&&!S.fs){const f=animSkip;pendingSpin=true;f();return}
  if(busy||S.fs)return;
  const bet=S.bet;
  if(S.bal<bet){autoOn=false;say("Saldo insuficiente · baja la apuesta");render();return}
@@ -508,7 +528,7 @@ async function spin(){
   save();render();
   if(tot>=bet*20){await setWon(tot,true);await bigWin(fillN===5?"¡PANTALLA LLENA!":tot>=bet*50?"¡MEGA PREMIO!":"¡GRAN PREMIO!",tot,`${r2(tot/bet)}× tu apuesta`)}
   else await setWon(tot,true);
- }else say("¡SUERTE!");
+ }else{const s1=G[1][0];const tease=[1,2,3,4].every(r=>G[r].every(x=>x===s1))&&!G[0].includes(s1)&&!G[0].includes(W);say(tease?`¡CASI! Faltó ${NAME[s1]} en el primer rodillo`:"¡SUERTE!",tease)}
  if(lepHit(wins))await lepShow(wins);
  save();
  if(FSN[wr]){
@@ -517,6 +537,7 @@ async function spin(){
   await runFS(FSN[wr],mood,bet,true);
  }
  busy=false;render();save();
+ if(pendingSpin){pendingSpin=false;spin();return}
  if(autoOn){await wait(T(tot>0?900:350));if(autoOn)spin()}
 }
 // ---------- juegos gratis ----------
@@ -616,19 +637,19 @@ function drawHelp(){
  <h3>JUEGOS GRATIS</h3><p>Wilds en 3 rodillos distintos (en cualquier fila) dan <b>15 juegos gratis</b>, en 4 rodillos <b>20</b> y en los 5 rodillos <b>25</b>. Antes de empezar se sortea un <b>SÍMBOLO EXPANDIDO</b>: los raros (7, Leprechaun) salen menos, Diamantes y Monedas a nivel intermedio y las frutas son las más comunes.<br>
  En cada juego gratis, si el símbolo especial cae en suficientes rodillos (2 para 7, Leprechaun, Monedas y Diamantes; 3 para las frutas) se expande en esos rodillos y paga en las 10 líneas aunque los rodillos no estén juntos. Se pueden volver a ganar juegos gratis dentro del bono.</p>
  <h3>COMPRAR BONO</h3><p>Con el botón <b>🎁 COMPRAR BONO</b> pagas <b>$200</b>: primero se da un giro con 3 Wilds donde puede caer cualquier combinación y pagar, y luego juegas <b>15 juegos gratis</b>, todo con apuesta de <b>$2.80</b>. En promedio regresa ~$193 (~97% de lo que cuesta), pero puede pagar casi nada o mucho más.</p>
- <h3>RODILLOS LLENOS</h3><p>Como en la máquina real, de vez en cuando un rodillo cae completo con el mismo símbolo, y a veces varios rodillos seguidos desde la izquierda se llenan del mismo símbolo: 3 rodillos llenos salen más o menos 1 vez cada ~830 giros y la <b>pantalla completa</b> 1 vez cada ~12,800 giros. Las frutas son las que más se llenan; los 7 y el Leprechaun casi nunca. ¡Es pura suerte!</p>
+ <h3>RODILLOS LLENOS</h3><p>Como en la máquina real, de vez en cuando un rodillo cae completo con el mismo símbolo, y a veces varios rodillos seguidos desde la izquierda se llenan del mismo símbolo: 3 rodillos llenos salen más o menos 1 vez cada ~1,100 giros y la <b>pantalla completa</b> 1 vez cada ~18,000 giros. Además hay variaciones: a veces se llenan los rodillos 1 y 2 y en el 3 cae uno o dos iguales (paga), a veces varios rodillos caen casi llenos, y a veces se llenan los rodillos 2 a 5 pero en el primero no cae (¡casi!) o cae solo uno (¡y paga!). Las frutas son las que más se llenan; los 7 y el Leprechaun casi nunca. ¡Es pura suerte!</p>
  <h3>MODO FAST</h3><p>El botón <b>FAST</b> acelera las animaciones: los rodillos frenan más rápido y los premios y los juegos gratis se muestran en menos tiempo. No cambia los premios ni las probabilidades. El juego siempre abre en velocidad normal.</p>
  <h3>LAS 10 LÍNEAS</h3><div class="lns">${LINES.map((L,i)=>`<div class="ln" style="--c:${LCOL[i]}">LÍNEA ${i+1}<div class="g">${[0,1,2].map(row=>[0,1,2,3,4].map(r=>`<i class="${L[r]===row?"o":""}"></i>`).join("")).join("")}</div></div>`).join("")}</div>
  <h3>ESTADO DE LA MÁQUINA</h3><p>Como una máquina real compensada, esta máquina no siempre paga igual. Lleva la cuenta de lo que ha cobrado y pagado: si ya pagó mucho se pone en <b>HOLD</b> un rato, después de un premio grande casi siempre se enfría, si se ha tragado mucho se puede poner <b>CALIENTE</b>, y además cambia sola de vez en cuando. El estado no se ve en pantalla.</p>
  <table class="st"><tr><th>Probabilidad por casilla</th>${Object.values(MOODS).map(m=>`<th>${m.name}</th>`).join("")}</tr>${SYM.map((s,k)=>`<tr><td>${NAME[k]}</td>${Object.values(MOODS).map(m=>`<td>${pc(m.w[k]/m.w.reduce((a,c)=>a+c,0))}</td>`).join("")}</tr>`).join("")}</table>
- <p><b>Porcentaje de pago:</b> simulado con millones de giros, regresa cerca del <b>95%</b> de lo apostado. Los juegos gratis salen en promedio cada ~470 giros.</p><p><b>Combinaciones especiales (por giro):</b> 5 Leprechauns en una línea ≈ <b>0.20%</b> (1 en 500) · 5 sietes en una línea ≈ <b>0.02%</b> (1 en 5,500) · pantalla llena de 7 ≈ <b>0.001%</b> · pantalla llena de Leprechaun ≈ <b>0.001%</b> (1 en 100,000 cada una). A la larga la casa gana; en una sesión corta puedes ganar mucho o nada.</p>
+ <p><b>Porcentaje de pago:</b> simulado con millones de giros, regresa cerca del <b>98%</b> de lo apostado y más o menos 1 de cada 3 giros da premio. Los juegos gratis salen en promedio cada ~565 giros.</p><p><b>Combinaciones especiales (por giro):</b> 5 Leprechauns en una línea ≈ <b>0.20%</b> (1 en 500) · 5 sietes en una línea ≈ <b>0.02%</b> (1 en 5,500) · pantalla llena de 7 ≈ <b>0.001%</b> · pantalla llena de Leprechaun ≈ <b>0.001%</b> (1 en 100,000 cada una). A la larga la casa gana; en una sesión corta puedes ganar mucho o nada.</p>
  <p class="small">Juego de entretenimiento con dinero ficticio. Apuestas de ${fmt(BETS[0])} a ${fmt(BETS[BETS.length-1])} por giro.</p>
  <p style="text-align:center"><button class="okb" id="hreset" style="background:linear-gradient(#7cc8ff,#1168e8);box-shadow:0 4px 0 #062c80">Reiniciar con ${fmt(START)}</button></p>`;
  $("#hclose").onclick=()=>overlay("#helpov",false);
  $("#hreset").onclick=()=>{if(busy)return;doReset();overlay("#helpov",false)};
 }
 // ---------- eventos ----------
-$("#spin").addEventListener("click",()=>{ac();if(autoOn&&!spinning){autoOn=false;render();return}spin()});
+$("#spin").addEventListener("click",()=>{ac();if(autoOn&&!spinning&&!animSkip){autoOn=false;render();return}spin()});
 $("#auto").addEventListener("click",()=>{ac();autoOn=!autoOn;render();if(autoOn&&!busy)spin()});
 $("#up").addEventListener("click",()=>{const i=BETS.indexOf(S.bet);if(i<BETS.length-1){S.bet=BETS[i+1];save();render()}});
 $("#dn").addEventListener("click",()=>{const i=BETS.indexOf(S.bet);if(i>0){S.bet=BETS[i-1];save();render()}});
